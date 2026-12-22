@@ -1,0 +1,28 @@
+# Dependencies
+/node_modules
+
+# Build output
+/dist
+
+# Environment files - never commit real credentials
+.env
+.env.*
+!.env.example
+
+# Prisma
+/src/generated
+
+# Logs
+*.log
+npm-debug.log*
+
+# Test / coverage
+/coverage
+
+# Uploaded visitor photos are data, not source
+/storage
+
+# Editor
+.vscode/
+.idea/
+.DS_Store

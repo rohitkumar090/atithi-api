@@ -1,0 +1,1152 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AccountStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum UserType {
+  ADMINISTRATION
+  NON_ADMINISTRATION
+}
+
+enum ResetTokenType {
+  INVITATION
+  PASSWORD_RESET
+}
+
+enum RoleScopeType {
+  GLOBAL
+  DEPARTMENT
+  LOCATION
+}
+
+enum VisitStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED
+  EXPIRED
+}
+
+enum VisitType {
+  ORDINARY
+  LONG
+  SHORT
+}
+
+enum UserGateVisitStatus {
+  INSIDE
+  COMPLETED
+}
+
+enum UserGateEventDirection {
+  IN
+  OUT
+}
+
+enum PreVisitInvitationStatus {
+  PENDING_CONFIRMATION
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+}
+
+enum VisitDepartmentAccessStatus {
+  PENDING_APPROVAL
+  APPROVED
+  INSIDE
+  EXITED
+  REJECTED
+}
+
+enum VisitMeetingStatus {
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum VisitExtensionStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+}
+
+enum GuardGateScope {
+  ALL
+  SELECTED
+}
+
+enum GuardAccessStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum GuardDutySessionStatus {
+  ACTIVE
+  ENDED
+  TRANSFERRED
+  REVOKED
+}
+
+enum GuardDutyStartMethod {
+  LOCATION_QR
+  ADMIN_OVERRIDE
+  HANDOVER
+}
+
+enum GuardDutyEventType {
+  DUTY_STARTED
+  DUTY_ENDED
+  DUTY_TRANSFERRED
+  DUTY_TAKEN_OVER
+  TEMPORARILY_AWAY
+  DUTY_RESUMED
+  SESSION_REVOKED
+  LOCATION_VERIFIED
+  ACTIVATION_DENIED
+}
+
+enum GuardDutyHandoverStatus {
+  PENDING
+  ACCEPTED
+  CANCELLED
+}
+
+model Organization {
+  id                  String               @id @default(uuid()) @db.Uuid
+  name                String               @db.VarChar(180)
+  code                String               @unique @db.VarChar(50)
+  address             String?              @db.VarChar(500)
+  timezone            String               @default("Asia/Kolkata") @db.VarChar(80)
+  defaultPolicies     Json?                @map("default_policies")
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  users               User[]
+  roles               Role[]
+  designations        Designation[]
+  departments         Department[]
+  locationTypes       LocationType[]
+  buildings           Building[]
+  locations           Location[]
+  visits              Visit[]
+  userGateVisits      UserGateVisit[]
+  preVisitInvitations PreVisitInvitation[]
+  guardDutySessions   GuardDutySession[]
+  guardDutyHandovers  GuardDutyHandover[]
+
+  @@map("organizations")
+}
+
+model User {
+  id                                 String                     @id @default(uuid()) @db.Uuid
+  organizationId                     String                     @map("organization_id") @db.Uuid
+  email                              String                     @db.VarChar(254)
+  emailNormalized                    String                     @unique @map("email_normalized") @db.VarChar(254)
+  fullName                           String                     @map("full_name") @db.VarChar(180)
+  phone                              String?                    @db.VarChar(30)
+  userType                           UserType                   @default(NON_ADMINISTRATION) @map("user_type")
+  profilePhotoPath                   String?                    @map("profile_photo_path") @db.VarChar(255)
+  passwordHash                       String?                    @map("password_hash")
+  status                             AccountStatus              @default(INVITED)
+  mustChangePassword                 Boolean                    @default(false) @map("must_change_password")
+  emailVerifiedAt                    DateTime?                  @map("email_verified_at") @db.Timestamptz(6)
+  lastLoginAt                        DateTime?                  @map("last_login_at") @db.Timestamptz(6)
+  deletedAt                          DateTime?                  @map("deleted_at") @db.Timestamptz(6)
+  deletedBy                          String?                    @map("deleted_by") @db.Uuid
+  createdAt                          DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                          DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization                       Organization               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  employeeProfile                    EmployeeProfile?
+  identityCard                       UserIdentityCard?
+  gateVisits                         UserGateVisit[]
+  gateEvents                         UserGateEvent[]            @relation("UserGateEventGuard")
+  roleAssignments                    UserRoleAssignment[]
+  sessions                           AuthSession[]
+  resetTokens                        PasswordResetToken[]
+  auditEvents                        AuditLog[]                 @relation("AuditActor")
+  assignedRoles                      UserRoleAssignment[]       @relation("RoleAssigner")
+  headedDepartments                  Department[]               @relation("DepartmentHead")
+  inchargeBuildings                  Building[]                 @relation("BuildingIncharge")
+  inchargeFloors                     Floor[]                    @relation("FloorIncharge")
+  inchargeLocations                  Location[]                 @relation("LocationIncharge")
+  hostedVisits                       Visit[]                    @relation("VisitHost")
+  createdVisits                      Visit[]                    @relation("VisitCreator")
+  createdPreVisitInvitations         PreVisitInvitation[]       @relation("PreVisitInvitationHost")
+  approvedVisits                     Visit[]                    @relation("VisitApprover")
+  checkedInVisits                    Visit[]                    @relation("VisitCheckInGuard")
+  checkedOutVisits                   Visit[]                    @relation("VisitCheckOutGuard")
+  notifications                      Notification[]
+  visitActivity                      VisitActivityLog[]
+  guardAccessProfile                 GuardAccessProfile?
+  guardEligibilities                 GuardLocationEligibility[] @relation("GuardEligibility")
+  guardEligibilityUpdater            GuardLocationEligibility[] @relation("GuardEligibilityUpdater")
+  guardDutySessions                  GuardDutySession[]         @relation("GuardDutyGuard")
+  guardDutyEvents                    GuardDutyEvent[]           @relation("GuardDutyEventGuard")
+  guardDutyActions                   GuardDutyEvent[]           @relation("GuardDutyEventActor")
+  handoversOutgoing                  GuardDutyHandover[]        @relation("HandoverOutgoingGuard")
+  handoversIncoming                  GuardDutyHandover[]        @relation("HandoverIncomingGuard")
+  requestedDepartmentAccesses        VisitDepartmentAccess[]    @relation("DepartmentAccessRequester")
+  approvedDepartmentAccesses         VisitDepartmentAccess[]    @relation("DepartmentAccessApprover")
+  hostedDepartmentAccesses           VisitDepartmentAccess[]    @relation("DepartmentAccessHost")
+  approvalContactDepartmentAccesses  VisitDepartmentAccess[]    @relation("DepartmentAccessApprovalContact")
+  rejectedDepartmentAccesses         VisitDepartmentAccess[]    @relation("DepartmentAccessRejecter")
+  mainGateApprovedDepartmentAccesses VisitDepartmentAccess[]    @relation("DepartmentAccessMainGateApprover")
+  createdDatabaseBackups             DatabaseBackup[]           @relation("DatabaseBackupCreator")
+  databaseBackupOperations           DatabaseBackupOperation[]  @relation("DatabaseBackupOperationActor")
+  databaseBackupActivities           DatabaseBackupActivity[]   @relation("DatabaseBackupActivityActor")
+  createdBackupSchedules             DatabaseBackupSchedule[]   @relation("BackupScheduleCreator")
+  updatedRetentionConfigs            DatabaseBackupRetention[]  @relation("BackupRetentionUpdater")
+
+  @@index([organizationId, status])
+  @@index([deletedAt])
+  @@map("users")
+}
+
+model EmployeeProfile {
+  id             String      @id @default(uuid()) @db.Uuid
+  userId         String      @unique @map("user_id") @db.Uuid
+  employeeCode   String?     @unique @map("employee_code") @db.VarChar(60)
+  designation    String?     @db.VarChar(120)
+  departmentName String?     @map("department_name") @db.VarChar(180)
+  departmentId   String?     @map("department_id") @db.Uuid
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department     Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  @@map("employee_profiles")
+}
+
+model Designation {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  name           String       @db.VarChar(120)
+  description    String?
+  isActive       Boolean      @default(true) @map("is_active")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@map("designations")
+}
+
+model UserIdentityCard {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @unique @map("user_id") @db.Uuid
+  cardNumber String   @unique @map("card_number") @db.VarChar(30)
+  qrToken    String   @unique @map("qr_token") @db.VarChar(64)
+  issuedAt   DateTime @default(now()) @map("issued_at") @db.Timestamptz(6)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_identity_cards")
+}
+
+model UserGateVisit {
+  id             String              @id @default(uuid()) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  userId         String              @map("user_id") @db.Uuid
+  attendanceDate DateTime            @map("attendance_date") @db.Date
+  status         UserGateVisitStatus @default(INSIDE)
+  checkedInAt    DateTime            @map("checked_in_at") @db.Timestamptz(6)
+  checkedOutAt   DateTime?           @map("checked_out_at") @db.Timestamptz(6)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  events         UserGateEvent[]
+
+  @@unique([userId, attendanceDate])
+  @@index([organizationId, attendanceDate, status])
+  @@map("user_gate_visits")
+}
+
+model UserGateEvent {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  userGateVisitId    String                 @map("user_gate_visit_id") @db.Uuid
+  direction          UserGateEventDirection
+  occurredAt         DateTime               @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  locationId         String                 @map("location_id") @db.Uuid
+  guardUserId        String                 @map("guard_user_id") @db.Uuid
+  guardDutySessionId String?                @map("guard_duty_session_id") @db.Uuid
+  userGateVisit      UserGateVisit          @relation(fields: [userGateVisitId], references: [id], onDelete: Cascade)
+  location           Location               @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  guard              User                   @relation("UserGateEventGuard", fields: [guardUserId], references: [id], onDelete: Restrict)
+  guardDutySession   GuardDutySession?      @relation(fields: [guardDutySessionId], references: [id], onDelete: SetNull)
+
+  @@index([userGateVisitId, occurredAt])
+  @@map("user_gate_events")
+}
+
+model Role {
+  id             String               @id @default(uuid()) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  code           String               @db.VarChar(60)
+  name           String               @db.VarChar(120)
+  description    String?
+  isSystemRole   Boolean              @default(false) @map("is_system_role")
+  isActive       Boolean              @default(true) @map("is_active")
+  deletedAt      DateTime?            @map("deleted_at") @db.Timestamptz(6)
+  deletedBy      String?              @map("deleted_by") @db.Uuid
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  permissions    RolePermission[]
+  assignments    UserRoleAssignment[]
+
+  @@unique([organizationId, code])
+  @@index([deletedAt])
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique @db.VarChar(100)
+  name        String           @db.VarChar(150)
+  module      String           @db.VarChar(80)
+  description String?
+  roles       RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String     @map("role_id") @db.Uuid
+  permissionId String     @map("permission_id") @db.Uuid
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRoleAssignment {
+  id           String        @id @default(uuid()) @db.Uuid
+  userId       String        @map("user_id") @db.Uuid
+  roleId       String        @map("role_id") @db.Uuid
+  assignedBy   String?       @map("assigned_by") @db.Uuid
+  scopeType    RoleScopeType @default(GLOBAL) @map("scope_type")
+  scopeKey     String        @default("GLOBAL") @map("scope_key") @db.VarChar(100)
+  departmentId String?       @map("department_id") @db.Uuid
+  locationId   String?       @map("location_id") @db.Uuid
+  isActive     Boolean       @default(true) @map("is_active")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         Role          @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  assigner     User?         @relation("RoleAssigner", fields: [assignedBy], references: [id], onDelete: SetNull)
+  department   Department?   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  location     Location?     @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, roleId, scopeKey])
+  @@index([userId, isActive])
+  @@index([userId, scopeType, isActive])
+  @@index([departmentId, locationId])
+  @@map("user_role_assignments")
+}
+
+model Department {
+  id                  String                  @id @default(uuid()) @db.Uuid
+  organizationId      String                  @map("organization_id") @db.Uuid
+  code                String                  @db.VarChar(50)
+  name                String                  @db.VarChar(180)
+  description         String?
+  headUserId          String?                 @map("head_user_id") @db.Uuid
+  isActive            Boolean                 @default(true) @map("is_active")
+  deletedAt           DateTime?               @map("deleted_at") @db.Timestamptz(6)
+  deletedBy           String?                 @map("deleted_by") @db.Uuid
+  createdAt           DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization        Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  head                User?                   @relation("DepartmentHead", fields: [headUserId], references: [id], onDelete: SetNull)
+  employeeProfiles    EmployeeProfile[]
+  locations           Location[]
+  floors              Floor[]
+  buildings           BuildingDepartment[]
+  roleAssignments     UserRoleAssignment[]
+  visits              Visit[]
+  preVisitInvitations PreVisitInvitation[]
+  visitAccess         VisitDepartmentAccess[]
+  guardDutySessions   GuardDutySession[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, isActive])
+  @@index([deletedAt])
+  @@map("departments")
+}
+
+model Building {
+  id             String               @id @default(uuid()) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  code           String               @db.VarChar(50)
+  name           String               @db.VarChar(180)
+  address        String?              @db.VarChar(500)
+  description    String?
+  inchargeUserId String?              @map("incharge_user_id") @db.Uuid
+  isActive       Boolean              @default(true) @map("is_active")
+  deletedAt      DateTime?            @map("deleted_at") @db.Timestamptz(6)
+  deletedBy      String?              @map("deleted_by") @db.Uuid
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  incharge       User?                @relation("BuildingIncharge", fields: [inchargeUserId], references: [id], onDelete: SetNull)
+  departments    BuildingDepartment[]
+  floors         Floor[]
+  locations      Location[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, isActive])
+  @@index([deletedAt])
+  @@map("buildings")
+}
+
+model BuildingDepartment {
+  buildingId   String     @map("building_id") @db.Uuid
+  departmentId String     @map("department_id") @db.Uuid
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  building     Building   @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@id([buildingId, departmentId])
+  @@index([departmentId, buildingId])
+  @@map("building_departments")
+}
+
+model Floor {
+  id             String      @id @default(uuid()) @db.Uuid
+  buildingId     String      @map("building_id") @db.Uuid
+  departmentId   String?     @map("department_id") @db.Uuid
+  code           String      @db.VarChar(50)
+  name           String      @db.VarChar(120)
+  floorNumber    String      @map("floor_number") @db.VarChar(30)
+  description    String?
+  inchargeUserId String?     @map("incharge_user_id") @db.Uuid
+  isActive       Boolean     @default(true) @map("is_active")
+  deletedAt      DateTime?   @map("deleted_at") @db.Timestamptz(6)
+  deletedBy      String?     @map("deleted_by") @db.Uuid
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  building       Building    @relation(fields: [buildingId], references: [id], onDelete: Restrict)
+  department     Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  incharge       User?       @relation("FloorIncharge", fields: [inchargeUserId], references: [id], onDelete: SetNull)
+  locations      Location[]
+
+  @@unique([buildingId, code])
+  @@index([buildingId, isActive])
+  @@index([departmentId, buildingId])
+  @@index([deletedAt])
+  @@map("floors")
+}
+
+model LocationType {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  code           String       @db.VarChar(50)
+  name           String       @db.VarChar(120)
+  description    String?
+  isSystem       Boolean      @default(false) @map("is_system")
+  isActive       Boolean      @default(true) @map("is_active")
+  deletedAt      DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  deletedBy      String?      @map("deleted_by") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  locations      Location[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, isActive])
+  @@index([deletedAt])
+  @@map("location_types")
+}
+
+model Location {
+  id                               String                     @id @default(uuid()) @db.Uuid
+  organizationId                   String                     @map("organization_id") @db.Uuid
+  buildingId                       String?                    @map("building_id") @db.Uuid
+  floorId                          String?                    @map("floor_id") @db.Uuid
+  departmentId                     String?                    @map("department_id") @db.Uuid
+  parentLocationId                 String?                    @map("parent_location_id") @db.Uuid
+  locationTypeId                   String?                    @map("location_type_id") @db.Uuid
+  code                             String                     @db.VarChar(60)
+  name                             String                     @db.VarChar(180)
+  description                      String?
+  isReceivingPoint                 Boolean                    @default(false) @map("is_receiving_point")
+  isStayLocation                   Boolean                    @default(false) @map("is_stay_location")
+  isActive                         Boolean                    @default(true) @map("is_active")
+  deletedAt                        DateTime?                  @map("deleted_at") @db.Timestamptz(6)
+  deletedBy                        String?                    @map("deleted_by") @db.Uuid
+  createdAt                        DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                        DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization                     Organization               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  building                         Building?                  @relation(fields: [buildingId], references: [id], onDelete: Restrict)
+  floor                            Floor?                     @relation(fields: [floorId], references: [id], onDelete: Restrict)
+  department                       Department?                @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  parent                           Location?                  @relation("LocationHierarchy", fields: [parentLocationId], references: [id], onDelete: Restrict)
+  children                         Location[]                 @relation("LocationHierarchy")
+  locationType                     LocationType?              @relation(fields: [locationTypeId], references: [id], onDelete: Restrict)
+  incharges                        User[]                     @relation("LocationIncharge")
+  roleAssignments                  UserRoleAssignment[]
+  visitsAtGate                     Visit[]                    @relation("VisitGate")
+  visitsAtDestination              Visit[]                    @relation("VisitDestination")
+  visitsAtStayLocation             Visit[]                    @relation("VisitStayLocation")
+  visitAccess                      VisitDepartmentAccess[]
+  visitsExitedAt                   Visit[]                    @relation("VisitExitGate")
+  userGateEvents                   UserGateEvent[]
+  preVisitInvitationsAsMainGate    PreVisitInvitation[]       @relation("PreVisitInvitationMainGate")
+  preVisitInvitationsAsDestination PreVisitInvitation[]       @relation("PreVisitInvitationDestination")
+  guardEligibilities               GuardLocationEligibility[]
+  qrCredentials                    LocationQrCredential[]
+  guardDutySessions                GuardDutySession[]         @relation("GuardDutyLocation")
+  guardHandovers                   GuardDutyHandover[]
+  activityLogs                     VisitActivityLog[]         @relation("ActivityLocation")
+
+  @@unique([organizationId, code])
+  @@index([organizationId, isActive])
+  @@index([buildingId, floorId, departmentId])
+  @@index([locationTypeId, isActive])
+  @@index([parentLocationId])
+  @@index([deletedAt])
+  @@map("locations")
+}
+
+model AuthSession {
+  id                    String        @id @default(uuid()) @db.Uuid
+  userId                String        @map("user_id") @db.Uuid
+  tokenHash             String        @unique @map("token_hash") @db.VarChar(64)
+  expiresAt             DateTime      @map("expires_at") @db.Timestamptz(6)
+  revokedAt             DateTime?     @map("revoked_at") @db.Timestamptz(6)
+  lastUsedAt            DateTime      @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  ipAddress             String?       @map("ip_address") @db.VarChar(64)
+  userAgent             String?       @map("user_agent")
+  createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  user                  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  impersonatorSessionId String?       @map("impersonator_session_id") @db.Uuid
+  impersonatorSession   AuthSession?  @relation("SessionImpersonation", fields: [impersonatorSessionId], references: [id], onDelete: Cascade)
+  impersonatedSessions  AuthSession[] @relation("SessionImpersonation")
+
+  @@index([impersonatorSessionId])
+  @@index([userId, revokedAt])
+  @@map("auth_sessions")
+}
+
+model AuthLoginAttempt {
+  key             String    @id @db.VarChar(64)
+  attemptCount    Int       @default(0) @map("attempt_count")
+  windowStartedAt DateTime  @default(now()) @map("window_started_at") @db.Timestamptz(6)
+  blockedUntil    DateTime? @map("blocked_until") @db.Timestamptz(6)
+
+  @@map("auth_login_attempts")
+}
+
+model PasswordResetToken {
+  id        String         @id @default(uuid()) @db.Uuid
+  userId    String         @map("user_id") @db.Uuid
+  tokenHash String         @unique @map("token_hash") @db.VarChar(64)
+  type      ResetTokenType
+  expiresAt DateTime       @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime?      @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type, expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @map("actor_user_id") @db.Uuid
+  action     String   @db.VarChar(100)
+  entityType String   @map("entity_type") @db.VarChar(80)
+  entityId   String?  @map("entity_id") @db.Uuid
+  summary    Json?
+  ipAddress  String?  @map("ip_address") @db.VarChar(64)
+  userAgent  String?  @map("user_agent") @db.VarChar(512)
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  actor      User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId, occurredAt])
+  @@index([occurredAt])
+  @@map("audit_logs")
+}
+
+model Visit {
+  id                        String                      @id @default(uuid()) @db.Uuid
+  visitNumber               String                      @unique @map("visit_number") @db.VarChar(40)
+  organizationId            String                      @map("organization_id") @db.Uuid
+  createdByUserId           String                      @map("created_by_user_id") @db.Uuid
+  mainGateLocationId        String                      @map("main_gate_location_id") @db.Uuid
+  hostUserId                String                      @map("host_user_id") @db.Uuid
+  departmentId              String                      @map("department_id") @db.Uuid
+  destinationLocationId     String                      @map("destination_location_id") @db.Uuid
+  visitorName               String                      @map("visitor_name") @db.VarChar(180)
+  visitorEmail              String                      @map("visitor_email") @db.VarChar(254)
+  visitorPhone              String                      @map("visitor_phone") @db.VarChar(30)
+  visitorIdType             String?                     @map("visitor_id_type") @db.VarChar(40)
+  visitorIdNumber           String?                     @map("visitor_id_number") @db.VarChar(80)
+  visitorPhotoPath          String?                     @map("visitor_photo_path") @db.VarChar(255)
+  purpose                   String                      @db.VarChar(1000)
+  visitType                 VisitType                   @default(ORDINARY) @map("visit_type")
+  stayStartAt               DateTime?                   @map("stay_start_at") @db.Timestamptz(6)
+  stayEndAt                 DateTime?                   @map("stay_end_at") @db.Timestamptz(6)
+  stayLocationId            String?                     @map("stay_location_id") @db.Uuid
+  shortVisitData            Json?                       @map("short_visit_data")
+  belongingsCount           Int                         @default(0) @map("belongings_count")
+  arrivalMode               String?                     @map("arrival_mode") @db.VarChar(40)
+  arrivalModeNote           String?                     @map("arrival_mode_note") @db.VarChar(180)
+  vehicleNumber             String?                     @map("vehicle_number") @db.VarChar(20)
+  expectedArrivalAt         DateTime?                   @map("expected_arrival_at") @db.Timestamptz(6)
+  expectedDepartureAt       DateTime?                   @map("expected_departure_at") @db.Timestamptz(6)
+  status                    VisitStatus                 @default(PENDING_APPROVAL)
+  approvalRequestedAt       DateTime                    @default(now()) @map("approval_requested_at") @db.Timestamptz(6)
+  approvedByUserId          String?                     @map("approved_by_user_id") @db.Uuid
+  approvedAt                DateTime?                   @map("approved_at") @db.Timestamptz(6)
+  rejectedByUserId          String?                     @map("rejected_by_user_id") @db.Uuid
+  rejectedAt                DateTime?                   @map("rejected_at") @db.Timestamptz(6)
+  rejectionReason           String?                     @map("rejection_reason") @db.VarChar(1000)
+  checkedInAt               DateTime?                   @map("checked_in_at") @db.Timestamptz(6)
+  checkedInByUserId         String?                     @map("checked_in_by_user_id") @db.Uuid
+  checkedOutAt              DateTime?                   @map("checked_out_at") @db.Timestamptz(6)
+  checkedOutByUserId        String?                     @map("checked_out_by_user_id") @db.Uuid
+  exitGateLocationId        String?                     @map("exit_gate_location_id") @db.Uuid
+  mainGateOverstayFlaggedAt DateTime?                   @map("main_gate_overstay_flagged_at") @db.Timestamptz(6)
+  overrideReason            String?                     @map("override_reason") @db.VarChar(1000)
+  deletedAt                 DateTime?                   @map("deleted_at") @db.Timestamptz(6)
+  createdAt                 DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization              Organization                @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy                 User                        @relation("VisitCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  host                      User                        @relation("VisitHost", fields: [hostUserId], references: [id], onDelete: Restrict)
+  approvedBy                User?                       @relation("VisitApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  checkedInBy               User?                       @relation("VisitCheckInGuard", fields: [checkedInByUserId], references: [id], onDelete: SetNull)
+  checkedOutBy              User?                       @relation("VisitCheckOutGuard", fields: [checkedOutByUserId], references: [id], onDelete: SetNull)
+  department                Department                  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  mainGateLocation          Location                    @relation("VisitGate", fields: [mainGateLocationId], references: [id], onDelete: Restrict)
+  destinationLocation       Location                    @relation("VisitDestination", fields: [destinationLocationId], references: [id], onDelete: Restrict)
+  stayLocation              Location?                   @relation("VisitStayLocation", fields: [stayLocationId], references: [id], onDelete: SetNull)
+  exitGateLocation          Location?                   @relation("VisitExitGate", fields: [exitGateLocationId], references: [id], onDelete: SetNull)
+  pass                      VisitPass?
+  preVisitInvitation        PreVisitInvitation?
+  departmentAccesses        VisitDepartmentAccess[]
+  meetings                  VisitMeeting[]
+  extensionRequests         VisitTimeExtensionRequest[]
+  activityLogs              VisitActivityLog[]
+  accessLinks               VisitAccessLink[]
+
+  @@index([organizationId, status, createdAt])
+  @@index([hostUserId, status])
+  @@index([mainGateLocationId, status])
+  @@index([departmentId, status])
+  @@index([stayLocationId])
+  @@index([status, expectedDepartureAt])
+  @@map("visits")
+}
+
+model VisitPass {
+  id             String    @id @default(uuid()) @db.Uuid
+  visitId        String    @unique @map("visit_id") @db.Uuid
+  token          String    @unique @db.VarChar(64)
+  issuedByUserId String?   @map("issued_by_user_id") @db.Uuid
+  issuedAt       DateTime  @default(now()) @map("issued_at") @db.Timestamptz(6)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(6)
+  visit          Visit     @relation(fields: [visitId], references: [id], onDelete: Cascade)
+
+  @@map("visit_passes")
+}
+
+model VisitDepartmentAccess {
+  id                       String                      @id @default(uuid()) @db.Uuid
+  visitId                  String                      @map("visit_id") @db.Uuid
+  departmentId             String                      @map("department_id") @db.Uuid
+  locationId               String                      @map("location_id") @db.Uuid
+  requestedByUserId        String?                     @map("requested_by_user_id") @db.Uuid
+  status                   VisitDepartmentAccessStatus @default(APPROVED)
+  isOriginal               Boolean                     @default(false) @map("is_original")
+  purpose                  String?                     @db.VarChar(1000)
+  approvedByUserId         String?                     @map("approved_by_user_id") @db.Uuid
+  approvedAt               DateTime?                   @map("approved_at") @db.Timestamptz(6)
+  hostUserId               String?                     @map("host_user_id") @db.Uuid
+  approvalContactUserId    String?                     @map("approval_contact_user_id") @db.Uuid
+  approvalContactName      String?                     @map("approval_contact_name") @db.VarChar(180)
+  approvalMedium           String?                     @map("approval_medium") @db.VarChar(20)
+  approvalNote             String?                     @map("approval_note") @db.VarChar(500)
+  rejectedByUserId         String?                     @map("rejected_by_user_id") @db.Uuid
+  rejectedAt               DateTime?                   @map("rejected_at") @db.Timestamptz(6)
+  rejectionReason          String?                     @map("rejection_reason") @db.VarChar(1000)
+  entryAt                  DateTime?                   @map("entry_at") @db.Timestamptz(6)
+  entryByUserId            String?                     @map("entry_by_user_id") @db.Uuid
+  expectedDepartureAt      DateTime?                   @map("expected_departure_at") @db.Timestamptz(6)
+  requestedMainGateExitAt  DateTime?                   @map("requested_main_gate_exit_at") @db.Timestamptz(6)
+  exitAt                   DateTime?                   @map("exit_at") @db.Timestamptz(6)
+  exitByUserId             String?                     @map("exit_by_user_id") @db.Uuid
+  overstayFlaggedAt        DateTime?                   @map("overstay_flagged_at") @db.Timestamptz(6)
+  requiresMainGateApproval Boolean                     @default(false) @map("requires_main_gate_approval")
+  mainGateApprovedByUserId String?                     @map("main_gate_approved_by_user_id") @db.Uuid
+  mainGateApprovedAt       DateTime?                   @map("main_gate_approved_at") @db.Timestamptz(6)
+  returnToOriginal         Boolean                     @default(false) @map("return_to_original")
+  allowReentry             Boolean                     @default(false) @map("allow_reentry")
+  createdAt                DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  visit                    Visit                       @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  department               Department                  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  location                 Location                    @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  requestedBy              User?                       @relation("DepartmentAccessRequester", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+  approvedBy               User?                       @relation("DepartmentAccessApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  host                     User?                       @relation("DepartmentAccessHost", fields: [hostUserId], references: [id], onDelete: SetNull)
+  approvalContact          User?                       @relation("DepartmentAccessApprovalContact", fields: [approvalContactUserId], references: [id], onDelete: SetNull)
+  rejectedBy               User?                       @relation("DepartmentAccessRejecter", fields: [rejectedByUserId], references: [id], onDelete: SetNull)
+  mainGateApprovedBy       User?                       @relation("DepartmentAccessMainGateApprover", fields: [mainGateApprovedByUserId], references: [id], onDelete: SetNull)
+  meetings                 VisitMeeting[]
+  extensions               VisitTimeExtensionRequest[]
+
+  @@index([visitId, status])
+  @@index([departmentId, status])
+  @@index([locationId, status])
+  @@index([status, expectedDepartureAt])
+  @@map("visit_department_access")
+}
+
+model VisitMeeting {
+  id                 String                @id @default(uuid()) @db.Uuid
+  visitId            String                @map("visit_id") @db.Uuid
+  departmentAccessId String                @map("department_access_id") @db.Uuid
+  hostUserId         String                @map("host_user_id") @db.Uuid
+  status             VisitMeetingStatus    @default(IN_PROGRESS)
+  startedAt          DateTime              @default(now()) @map("started_at") @db.Timestamptz(6)
+  endedAt            DateTime?             @map("ended_at") @db.Timestamptz(6)
+  startedByUserId    String                @map("started_by_user_id") @db.Uuid
+  endedByUserId      String?               @map("ended_by_user_id") @db.Uuid
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  visit              Visit                 @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  departmentAccess   VisitDepartmentAccess @relation(fields: [departmentAccessId], references: [id], onDelete: Cascade)
+
+  @@index([visitId, status])
+  @@index([departmentAccessId, status])
+  @@map("visit_meetings")
+}
+
+model VisitTimeExtensionRequest {
+  id                         String                @id @default(uuid()) @db.Uuid
+  visitId                    String                @map("visit_id") @db.Uuid
+  departmentAccessId         String                @map("department_access_id") @db.Uuid
+  requestedByUserId          String                @map("requested_by_user_id") @db.Uuid
+  currentDepartureAt         DateTime              @map("current_departure_at") @db.Timestamptz(6)
+  currentMainGateDepartureAt DateTime?             @map("current_main_gate_departure_at") @db.Timestamptz(6)
+  requestedDepartureAt       DateTime              @map("requested_departure_at") @db.Timestamptz(6)
+  reason                     String                @db.VarChar(1000)
+  workflowStage              String                @default("LEGACY") @map("workflow_stage") @db.VarChar(30)
+  requiresMainGateApproval   Boolean               @default(false) @map("requires_main_gate_approval")
+  departmentDecidedByUserId  String?               @map("department_decided_by_user_id") @db.Uuid
+  departmentDecidedAt        DateTime?             @map("department_decided_at") @db.Timestamptz(6)
+  mainGateDecidedByUserId    String?               @map("main_gate_decided_by_user_id") @db.Uuid
+  mainGateDecidedAt          DateTime?             @map("main_gate_decided_at") @db.Timestamptz(6)
+  status                     VisitExtensionStatus  @default(PENDING_APPROVAL)
+  decisionReason             String?               @map("decision_reason") @db.VarChar(1000)
+  createdAt                  DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  visit                      Visit                 @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  departmentAccess           VisitDepartmentAccess @relation(fields: [departmentAccessId], references: [id], onDelete: Cascade)
+
+  @@index([visitId, status])
+  @@index([status, createdAt])
+  @@map("visit_time_extension_requests")
+}
+
+model VisitAccessLink {
+  id        String    @id @default(uuid()) @db.Uuid
+  visitId   String    @map("visit_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.VarChar(64)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  visit     Visit     @relation(fields: [visitId], references: [id], onDelete: Cascade)
+
+  @@index([visitId, expiresAt])
+  @@map("visit_access_links")
+}
+
+model PreVisitInvitation {
+  id                    String                   @id @default(uuid()) @db.Uuid
+  organizationId        String                   @map("organization_id") @db.Uuid
+  hostUserId            String                   @map("host_user_id") @db.Uuid
+  departmentId          String                   @map("department_id") @db.Uuid
+  mainGateLocationId    String                   @map("main_gate_location_id") @db.Uuid
+  destinationLocationId String                   @map("destination_location_id") @db.Uuid
+  visitorName           String                   @map("visitor_name") @db.VarChar(180)
+  visitorEmail          String                   @map("visitor_email") @db.VarChar(254)
+  expectedArrivalAt     DateTime                 @map("expected_arrival_at") @db.Timestamptz(6)
+  tokenHash             String                   @unique @map("token_hash") @db.VarChar(64)
+  expiresAt             DateTime                 @map("expires_at") @db.Timestamptz(6)
+  status                PreVisitInvitationStatus @default(PENDING_CONFIRMATION)
+  visitId               String?                  @unique @map("visit_id") @db.Uuid
+  confirmedAt           DateTime?                @map("confirmed_at") @db.Timestamptz(6)
+  createdAt             DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization          Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  host                  User                     @relation("PreVisitInvitationHost", fields: [hostUserId], references: [id], onDelete: Restrict)
+  department            Department               @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  mainGateLocation      Location                 @relation("PreVisitInvitationMainGate", fields: [mainGateLocationId], references: [id], onDelete: Restrict)
+  destinationLocation   Location                 @relation("PreVisitInvitationDestination", fields: [destinationLocationId], references: [id], onDelete: Restrict)
+  visit                 Visit?                   @relation(fields: [visitId], references: [id], onDelete: SetNull)
+
+  @@index([hostUserId, status, createdAt])
+  @@index([status, expiresAt])
+  @@map("pre_visit_invitations")
+}
+
+model VisitActivityLog {
+  id                 String            @id @default(uuid()) @db.Uuid
+  visitId            String            @map("visit_id") @db.Uuid
+  actorUserId        String?           @map("actor_user_id") @db.Uuid
+  eventType          String            @map("event_type") @db.VarChar(60)
+  summary            String?           @db.VarChar(500)
+  metadata           Json?
+  occurredAt         DateTime          @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  guardDutySessionId String?           @map("guard_duty_session_id") @db.Uuid
+  locationId         String?           @map("location_id") @db.Uuid
+  visit              Visit             @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  actor              User?             @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  guardDutySession   GuardDutySession? @relation(fields: [guardDutySessionId], references: [id], onDelete: SetNull)
+  location           Location?         @relation("ActivityLocation", fields: [locationId], references: [id], onDelete: SetNull)
+
+  @@index([visitId, occurredAt])
+  @@index([guardDutySessionId])
+  @@map("visit_activity_logs")
+}
+
+model GuardAccessProfile {
+  id                  String         @id @default(uuid()) @db.Uuid
+  userId              String         @unique @map("user_id") @db.Uuid
+  mainGateScope       GuardGateScope @default(SELECTED) @map("main_gate_scope")
+  departmentGateScope GuardGateScope @default(SELECTED) @map("department_gate_scope")
+  updatedBy           String?        @map("updated_by") @db.Uuid
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user                User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("guard_access_profiles")
+}
+
+model GuardLocationEligibility {
+  id           String            @id @default(uuid()) @db.Uuid
+  guardUserId  String            @map("guard_user_id") @db.Uuid
+  locationId   String            @map("location_id") @db.Uuid
+  accessStatus GuardAccessStatus @default(ACTIVE) @map("access_status")
+  isTemporary  Boolean           @default(false) @map("is_temporary")
+  validFrom    DateTime?         @map("valid_from") @db.Timestamptz(6)
+  validUntil   DateTime?         @map("valid_until") @db.Timestamptz(6)
+  assignedBy   String?           @map("assigned_by") @db.Uuid
+  reason       String?           @db.VarChar(500)
+  revokedAt    DateTime?         @map("revoked_at") @db.Timestamptz(6)
+  revokedBy    String?           @map("revoked_by") @db.Uuid
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  guard        User              @relation("GuardEligibility", fields: [guardUserId], references: [id], onDelete: Cascade)
+  location     Location          @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  assigner     User?             @relation("GuardEligibilityUpdater", fields: [assignedBy], references: [id], onDelete: SetNull)
+
+  @@unique([guardUserId, locationId, isTemporary])
+  @@index([guardUserId, accessStatus])
+  @@index([locationId, accessStatus])
+  @@map("guard_location_eligibilities")
+}
+
+model LocationQrCredential {
+  id                  String             @id @default(uuid()) @db.Uuid
+  locationId          String             @map("location_id") @db.Uuid
+  credentialReference String             @unique @map("credential_reference") @db.VarChar(40)
+  credentialHash      String             @unique @map("credential_hash") @db.VarChar(64)
+  encryptedCredential String             @map("encrypted_credential") @db.Text
+  isActive            Boolean            @default(true) @map("is_active")
+  tokenVersion        Int                @default(1) @map("token_version")
+  generatedAt         DateTime           @default(now()) @map("generated_at") @db.Timestamptz(6)
+  generatedBy         String?            @map("generated_by") @db.Uuid
+  revokedAt           DateTime?          @map("revoked_at") @db.Timestamptz(6)
+  revokedBy           String?            @map("revoked_by") @db.Uuid
+  location            Location           @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  dutySessions        GuardDutySession[]
+
+  @@index([locationId, isActive])
+  @@map("location_qr_credentials")
+}
+
+model GuardDutySession {
+  id                     String                 @id @default(uuid()) @db.Uuid
+  organizationId         String                 @map("organization_id") @db.Uuid
+  guardUserId            String                 @map("guard_user_id") @db.Uuid
+  locationId             String                 @map("location_id") @db.Uuid
+  locationTypeCode       String                 @map("location_type_code") @db.VarChar(40)
+  departmentId           String?                @map("department_id") @db.Uuid
+  status                 GuardDutySessionStatus @default(ACTIVE)
+  startMethod            GuardDutyStartMethod   @default(LOCATION_QR) @map("start_method")
+  locationQrCredentialId String?                @map("location_qr_credential_id") @db.Uuid
+  deviceInfo             String?                @map("device_info") @db.VarChar(255)
+  startedAt              DateTime               @default(now()) @map("started_at") @db.Timestamptz(6)
+  endedAt                DateTime?              @map("ended_at") @db.Timestamptz(6)
+  lastSeenAt             DateTime?              @map("last_seen_at") @db.Timestamptz(6)
+  temporarilyAwaySince   DateTime?              @map("temporarily_away_since") @db.Timestamptz(6)
+  endReason              String?                @map("end_reason") @db.VarChar(500)
+  endedBy                String?                @map("ended_by") @db.Uuid
+  maxDurationFlaggedAt   DateTime?              @map("max_duration_flagged_at") @db.Timestamptz(6)
+  createdAt              DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  guard                  User                   @relation("GuardDutyGuard", fields: [guardUserId], references: [id], onDelete: Restrict)
+  organization           Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  location               Location               @relation("GuardDutyLocation", fields: [locationId], references: [id], onDelete: Restrict)
+  department             Department?            @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  qrCredential           LocationQrCredential?  @relation(fields: [locationQrCredentialId], references: [id], onDelete: SetNull)
+  events                 GuardDutyEvent[]
+  activityLogs           VisitActivityLog[]
+  userGateEvents         UserGateEvent[]
+  handoversOutgoing      GuardDutyHandover[]    @relation("HandoverOutgoing")
+  handoversReplacement   GuardDutyHandover[]    @relation("HandoverReplacement")
+
+  @@index([guardUserId, status])
+  @@index([locationId, status])
+  @@index([status, startedAt])
+  @@map("guard_duty_sessions")
+}
+
+model GuardDutyEvent {
+  id            String             @id @default(uuid()) @db.Uuid
+  dutySessionId String?            @map("duty_session_id") @db.Uuid
+  guardUserId   String             @map("guard_user_id") @db.Uuid
+  locationId    String?            @map("location_id") @db.Uuid
+  eventType     GuardDutyEventType @map("event_type")
+  eventTime     DateTime           @default(now()) @map("event_time") @db.Timestamptz(6)
+  reason        String?            @db.VarChar(500)
+  performedBy   String?            @map("performed_by") @db.Uuid
+  metadata      Json?
+  session       GuardDutySession?  @relation(fields: [dutySessionId], references: [id], onDelete: Cascade)
+  guard         User               @relation("GuardDutyEventGuard", fields: [guardUserId], references: [id], onDelete: Restrict)
+  actor         User?              @relation("GuardDutyEventActor", fields: [performedBy], references: [id], onDelete: SetNull)
+
+  @@index([dutySessionId, eventTime])
+  @@index([guardUserId, eventTime])
+  @@map("guard_duty_events")
+}
+
+model GuardDutyHandover {
+  id                   String                  @id @default(uuid()) @db.Uuid
+  organizationId       String                  @map("organization_id") @db.Uuid
+  outgoingSessionId    String                  @map("outgoing_session_id") @db.Uuid
+  outgoingGuardId      String                  @map("outgoing_guard_id") @db.Uuid
+  incomingGuardId      String?                 @map("incoming_guard_id") @db.Uuid
+  replacementSessionId String?                 @map("replacement_session_id") @db.Uuid
+  locationId           String                  @map("location_id") @db.Uuid
+  reason               String?                 @db.VarChar(500)
+  status               GuardDutyHandoverStatus @default(PENDING)
+  handoverAt           DateTime?               @map("handover_at") @db.Timestamptz(6)
+  acceptedAt           DateTime?               @map("accepted_at") @db.Timestamptz(6)
+  createdAt            DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  outgoingSession      GuardDutySession        @relation("HandoverOutgoing", fields: [outgoingSessionId], references: [id], onDelete: Cascade)
+  organization         Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  replacementSession   GuardDutySession?       @relation("HandoverReplacement", fields: [replacementSessionId], references: [id], onDelete: SetNull)
+  outgoingGuard        User                    @relation("HandoverOutgoingGuard", fields: [outgoingGuardId], references: [id], onDelete: Restrict)
+  incomingGuard        User?                   @relation("HandoverIncomingGuard", fields: [incomingGuardId], references: [id], onDelete: SetNull)
+  location             Location                @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  @@index([outgoingSessionId, status])
+  @@index([locationId, status])
+  @@map("guard_duty_handovers")
+}
+
+enum BackupType {
+  FULL
+}
+
+enum BackupStatus {
+  QUEUED
+  IN_PROGRESS
+  SUCCESS
+  FAILED
+  VERIFYING
+  RESTORING
+  CANCELLED
+}
+
+enum BackupIntegrityStatus {
+  NOT_VERIFIED
+  IN_PROGRESS
+  VERIFIED
+  FAILED
+}
+
+enum BackupFrequency {
+  HOURLY_6
+  HOURLY_12
+  DAILY
+  WEEKLY
+  MONTHLY
+  CUSTOM
+}
+
+enum BackupRetentionClass {
+  DAILY
+  WEEKLY
+  MONTHLY
+  SAFETY
+}
+
+enum BackupOperationType {
+  BACKUP
+  VERIFY
+  RESTORE
+  DELETE
+  RETENTION_DELETE
+  DOWNLOAD
+}
+
+enum BackupOperationStatus {
+  STARTED
+  SUCCESS
+  FAILED
+}
+
+model DatabaseBackup {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  backupUuid          String                 @unique @map("backup_uuid") @db.VarChar(40)
+  backupName          String                 @map("backup_name") @db.VarChar(150)
+  description         String?                @db.VarChar(1000)
+  backupType          BackupType             @default(FULL) @map("backup_type")
+  retentionClass      BackupRetentionClass   @default(DAILY) @map("retention_class")
+  databaseEngine      String                 @default("PostgreSQL") @map("database_engine") @db.VarChar(40)
+  databaseVersion     String?                @map("database_version") @db.VarChar(120)
+  applicationVersion  String                 @map("application_version") @db.VarChar(40)
+  storageProvider     String                 @default("LOCAL") @map("storage_provider") @db.VarChar(40)
+  storageKey          String                 @map("storage_key") @db.VarChar(500)
+  fileSize            BigInt                 @default(0) @map("file_size")
+  checksum            String?                @db.VarChar(64)
+  encrypted           Boolean                @default(false)
+  encryptionMetadata  Json?                  @map("encryption_metadata")
+  status              BackupStatus           @default(QUEUED)
+  integrityStatus     BackupIntegrityStatus  @default(NOT_VERIFIED) @map("integrity_status")
+  integrityCheckedAt  DateTime?              @map("integrity_checked_at") @db.Timestamptz(6)
+  integrityNote       String?                @map("integrity_note") @db.VarChar(500)
+  failureReason       String?                @map("failure_reason") @db.VarChar(1000)
+  createdById         String?                @map("created_by_id") @db.Uuid
+  scheduleId          String?                @map("schedule_id") @db.Uuid
+  startedAt           DateTime?              @map("started_at") @db.Timestamptz(6)
+  completedAt         DateTime?              @map("completed_at") @db.Timestamptz(6)
+  durationMs          Int?                   @map("duration_ms")
+  isSafetyBackup      Boolean                @default(false) @map("is_safety_backup")
+  createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy           User?                  @relation("DatabaseBackupCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  schedule            DatabaseBackupSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  operations          DatabaseBackupOperation[]
+  activities          DatabaseBackupActivity[]
+
+  @@index([status, createdAt])
+  @@index([createdById])
+  @@index([scheduleId])
+  @@map("database_backups")
+}
+
+model DatabaseBackupSchedule {
+  id                 String          @id @default(uuid()) @db.Uuid
+  name               String          @db.VarChar(150)
+  frequency          BackupFrequency
+  executionTime      String          @default("02:00") @map("execution_time") @db.VarChar(5)
+  timeZone           String          @default("Asia/Kolkata") @map("time_zone") @db.VarChar(80)
+  backupType         BackupType      @default(FULL) @map("backup_type")
+  storageDestination String          @default("LOCAL") @map("storage_destination") @db.VarChar(40)
+  retentionDays      Int             @default(30) @map("retention_days")
+  isEnabled          Boolean         @default(true) @map("is_enabled")
+  nextRunAt          DateTime?       @map("next_run_at") @db.Timestamptz(6)
+  lastRunAt          DateTime?       @map("last_run_at") @db.Timestamptz(6)
+  lastStatus         String?         @map("last_status") @db.VarChar(30)
+  lastError          String?         @map("last_error") @db.VarChar(500)
+  retryCount         Int             @default(0) @map("retry_count")
+  lastBackupId       String?         @map("last_backup_id") @db.Uuid
+  createdById        String?         @map("created_by_id") @db.Uuid
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy          User?           @relation("BackupScheduleCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  backups            DatabaseBackup[]
+  activities         DatabaseBackupActivity[]
+
+  @@index([isEnabled, nextRunAt])
+  @@map("database_backup_schedules")
+}
+
+model DatabaseBackupOperation {
+  id            String                 @id @default(uuid()) @db.Uuid
+  backupId      String?                @map("backup_id") @db.Uuid
+  operationType BackupOperationType    @map("operation_type")
+  status        BackupOperationStatus  @default(STARTED)
+  actorId       String?                @map("actor_id") @db.Uuid
+  startedAt     DateTime               @default(now()) @map("started_at") @db.Timestamptz(6)
+  completedAt   DateTime?              @map("completed_at") @db.Timestamptz(6)
+  durationMs    Int?                   @map("duration_ms")
+  message       String?                @db.VarChar(1000)
+  details       Json?
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  backup        DatabaseBackup?        @relation(fields: [backupId], references: [id], onDelete: SetNull)
+  actor         User?                  @relation("DatabaseBackupOperationActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([backupId, startedAt])
+  @@index([operationType, startedAt])
+  @@map("database_backup_operations")
+}
+
+model DatabaseBackupActivity {
+  id         String                  @id @default(uuid()) @db.Uuid
+  actorId    String?                 @map("actor_id") @db.Uuid
+  backupId   String?                 @map("backup_id") @db.Uuid
+  scheduleId String?                 @map("schedule_id") @db.Uuid
+  eventType  String                  @map("event_type") @db.VarChar(60)
+  summary    String                  @db.VarChar(500)
+  metadata   Json?
+  createdAt  DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  actor      User?                   @relation("DatabaseBackupActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+  backup     DatabaseBackup?         @relation(fields: [backupId], references: [id], onDelete: SetNull)
+  schedule   DatabaseBackupSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([backupId, createdAt])
+  @@map("database_backup_activities")
+}
+
+model DatabaseBackupRetention {
+  id                 String   @id @default("default") @db.VarChar(20)
+  dailyDays          Int      @default(7) @map("daily_days")
+  weeklyWeeks        Int      @default(4) @map("weekly_weeks")
+  monthlyMonths      Int      @default(12) @map("monthly_months")
+  protectLatestCount Int      @default(1) @map("protect_latest_count")
+  autoDeleteEnabled  Boolean  @default(true) @map("auto_delete_enabled")
+  lastRunAt          DateTime? @map("last_run_at") @db.Timestamptz(6)
+  updatedById        String?  @map("updated_by_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy          User?    @relation("BackupRetentionUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("database_backup_retention")
+}
+
+model Notification {
+  id               String    @id @default(uuid()) @db.Uuid
+  recipientUserId  String    @map("recipient_user_id") @db.Uuid
+  category         String    @db.VarChar(40)
+  title            String    @db.VarChar(180)
+  message          String    @db.VarChar(1000)
+  entityType       String?   @map("entity_type") @db.VarChar(40)
+  entityId         String?   @map("entity_id") @db.Uuid
+  deduplicationKey String?   @unique @map("deduplication_key") @db.VarChar(180)
+  readAt           DateTime? @map("read_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  recipient        User      @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  @@index([recipientUserId, readAt, createdAt])
+  @@map("notifications")
+}
