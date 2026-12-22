@@ -28,7 +28,7 @@ async function bootstrap() {
   })
   app.enableShutdownHooks()
 
-  await app.listen(config.port)
+  await app.listen(config.port, '0.0.0.0')
   new Logger('Bootstrap').log(`VMS API listening on port ${config.port} (${config.env})`)
 }
 
