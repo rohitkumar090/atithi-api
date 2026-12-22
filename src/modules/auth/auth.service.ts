@@ -118,13 +118,16 @@ export class AuthService {
   }
 
   private cookieOptions() {
-    return {
-      httpOnly: true,
-      secure: this.config.get<string>('NODE_ENV') === 'production',
-      sameSite: 'lax' as const,
-      path: '/',
-    };
+  const isProduction =
+    this.config.get<string>('app.env') === 'production'
+
+  return {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: isProduction ? ('none' as const) : ('lax' as const),
+    path: '/',
   }
+}
 
   async login(
     email: string,
