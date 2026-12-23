@@ -95,13 +95,13 @@ export class AuthService {
     return this.readCookie(cookieHeader, IMPERSONATION_COOKIE);
   }
 
-  clearImpersonationCookie(response: Response): void {
-    response.clearCookie(IMPERSONATION_COOKIE, this.cookieOptions());
+  clearImpersonationCookie(response: Response, request?: Request): void {
+    response.clearCookie(IMPERSONATION_COOKIE, this.cookieOptions(request));
   }
 
-  clearSessionCookies(response: Response): void {
-    response.clearCookie(SESSION_COOKIE, this.cookieOptions());
-    this.clearImpersonationCookie(response);
+  clearSessionCookies(response: Response, request?: Request): void {
+    response.clearCookie(SESSION_COOKIE, this.cookieOptions(request));
+    this.clearImpersonationCookie(response, request);
   }
 
   private readCookie(
@@ -117,17 +117,77 @@ export class AuthService {
       : undefined;
   }
 
-  private cookieOptions() {
-  const isProduction =
-    this.config.get<string>('app.env') === 'production'
-
-  return {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: isProduction ? ('none' as const) : ('lax' as const),
-    path: '/',
+  private firstHeaderValue(value: string | string[] | undefined): string | undefined {
+    const raw = Array.isArray(value) ? value[0] : value;
+    return raw?.split(',')[0]?.trim();
   }
-}
+
+  private isHttpsRequest(request?: Request): boolean {
+    const isProduction =
+      this.config.get<string>('app.env') === 'production';
+    if (!request) return isProduction;
+
+    const forwardedProto = this.firstHeaderValue(
+      request.headers?.['x-forwarded-proto'],
+    )?.toLowerCase();
+    if (forwardedProto === 'https') return true;
+    if (forwardedProto === 'http') return false;
+    if (request.secure) return true;
+
+    const origin = this.firstHeaderValue(request.headers?.origin);
+    if (origin?.startsWith('https://')) return true;
+    if (origin?.startsWith('http://')) return false;
+
+    return isProduction;
+  }
+
+  private isCrossOriginRequest(request?: Request): boolean {
+    if (!request?.headers) return false;
+
+    const fetchSite = this.firstHeaderValue(
+      request.headers['sec-fetch-site'],
+    )?.toLowerCase();
+    if (fetchSite === 'same-origin' || fetchSite === 'same-site' || fetchSite === 'none') {
+      return false;
+    }
+    if (fetchSite === 'cross-site') {
+      return true;
+    }
+
+    const origin = this.firstHeaderValue(request.headers.origin);
+    const host =
+      this.firstHeaderValue(request.headers['x-forwarded-host']) ??
+      this.firstHeaderValue(request.headers.host);
+    if (!origin || !host) return false;
+
+    try {
+      return new URL(origin).host.toLowerCase() !== host.toLowerCase();
+    } catch {
+      return false;
+    }
+  }
+
+  private cookieOptions(request?: Request) {
+    const secure = this.isHttpsRequest(request);
+    const crossOrigin = this.isCrossOriginRequest(request);
+
+    if (crossOrigin && secure) {
+      return {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'none' as const,
+        partitioned: true,
+        path: '/',
+      };
+    }
+
+    return {
+      httpOnly: true,
+      secure,
+      sameSite: 'lax' as const,
+      path: '/',
+    };
+  }
 
   async login(
     email: string,
@@ -188,7 +248,7 @@ export class AuthService {
       },
     });
     response.cookie(SESSION_COOKIE, sessionToken, {
-      ...this.cookieOptions(),
+      ...this.cookieOptions(request),
       expires: expiresAt,
     });
     await this.prisma.user.update({
@@ -219,7 +279,7 @@ export class AuthService {
         data: { revokedAt: new Date() },
       });
     }
-    this.clearSessionCookies(response);
+    this.clearSessionCookies(response, request);
   }
 
   async logoutAll(
@@ -232,9 +292,9 @@ export class AuthService {
       data: { revokedAt: new Date() },
     });
     if (request && this.readImpersonationCookie(request.headers.cookie)) {
-      this.clearImpersonationCookie(response);
+      this.clearImpersonationCookie(response, request);
     } else {
-      this.clearSessionCookies(response);
+      this.clearSessionCookies(response, request);
     }
   }
 
@@ -257,7 +317,7 @@ export class AuthService {
       throw new UnauthorizedException('Session is invalid or expired');
     }
     if (session.revokedAt) {
-      await this.logoutAll(session.userId, response);
+      await this.logoutAll(session.userId, response, request);
       throw new UnauthorizedException(
         'Session token reuse detected; sign in again',
       );
@@ -294,13 +354,13 @@ export class AuthService {
       return true;
     });
     if (!rotated) {
-      await this.logoutAll(session.userId, response);
+      await this.logoutAll(session.userId, response, request);
       throw new UnauthorizedException(
         'Session token reuse detected; sign in again',
       );
     }
     response.cookie(SESSION_COOKIE, nextToken, {
-      ...this.cookieOptions(),
+      ...this.cookieOptions(request),
       expires: expiresAt,
     });
     return {
@@ -436,7 +496,7 @@ export class AuthService {
       });
     });
     response.cookie(IMPERSONATION_COOKIE, sessionToken, {
-      ...this.cookieOptions(),
+      ...this.cookieOptions(request),
       expires: expiresAt,
     });
 
@@ -455,7 +515,7 @@ export class AuthService {
       request.headers.cookie,
     );
     if (!parentToken || !impersonationToken) {
-      this.clearImpersonationCookie(response);
+      this.clearImpersonationCookie(response, request);
       throw new UnauthorizedException('No active impersonation session');
     }
 
@@ -470,7 +530,7 @@ export class AuthService {
       parentSession.expiresAt <= new Date() ||
       parentSession.user.status !== 'ACTIVE'
     ) {
-      this.clearSessionCookies(response);
+      this.clearSessionCookies(response, request);
       throw new UnauthorizedException('Your administrator session has expired');
     }
 
@@ -497,7 +557,7 @@ export class AuthService {
       });
     }
 
-    this.clearImpersonationCookie(response);
+    this.clearImpersonationCookie(response, request);
     return { success: true };
   }
 

@@ -148,6 +148,94 @@ describe('login session duration', () => {
       expect.objectContaining({ expires: expiry }),
     );
   });
+
+  it('uses sameSite lax for same-origin proxied HTTPS requests and partitioned none for cross-site HTTPS', async () => {
+    const user = {
+      id: 'user-id',
+      fullName: 'Test User',
+      email: 'test@example.test',
+      emailNormalized: 'test@example.test',
+      phone: null,
+      status: 'ACTIVE',
+      mustChangePassword: false,
+      passwordHash: await hashPassword('correct-password'),
+      roleAssignments: [],
+    };
+    const prisma = {
+      authLoginAttempt: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+      authSession: {
+        create: vi.fn().mockResolvedValue({}),
+      },
+      user: {
+        findUnique: vi.fn().mockResolvedValue(user),
+        update: vi.fn().mockResolvedValue(user),
+      },
+    } as unknown as PrismaService;
+    const cookie = vi.fn();
+    const service = new AuthService(
+      prisma,
+      new ConfigService({ app: { env: 'production' } }),
+      {} as EmailService,
+    );
+
+    await service.login(
+      user.email,
+      'correct-password',
+      {
+        ip: '127.0.0.1',
+        headers: {
+          'user-agent': 'test-agent',
+          'x-forwarded-proto': 'https',
+          'sec-fetch-site': 'same-origin',
+        },
+      } as unknown as Request,
+      { cookie } as unknown as Response,
+      false,
+    );
+
+    expect(cookie).toHaveBeenLastCalledWith(
+      'atithi_session',
+      expect.any(String),
+      expect.objectContaining({
+        httpOnly: true,
+        secure: true,
+        sameSite: 'lax',
+        path: '/',
+      }),
+    );
+
+    await service.login(
+      user.email,
+      'correct-password',
+      {
+        ip: '127.0.0.1',
+        headers: {
+          'user-agent': 'test-agent',
+          'x-forwarded-proto': 'https',
+          'sec-fetch-site': 'cross-site',
+          origin: 'https://frontend.example.com',
+          host: 'api.example.com',
+        },
+      } as unknown as Request,
+      { cookie } as unknown as Response,
+      false,
+    );
+
+    expect(cookie).toHaveBeenLastCalledWith(
+      'atithi_session',
+      expect.any(String),
+      expect.objectContaining({
+        httpOnly: true,
+        secure: true,
+        sameSite: 'none',
+        partitioned: true,
+        path: '/',
+      }),
+    );
+  });
 });
 
 describe('impersonation sessions', () => {

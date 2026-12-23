@@ -86,10 +86,10 @@ export class AuthGuard implements CanActivate {
         session = impersonationSession;
         isImpersonating = true;
       } else if (parentIsActive) {
-        this.authService.clearImpersonationCookie(response);
+        this.authService.clearImpersonationCookie(response, request);
         session = parentSession;
       } else {
-        this.authService.clearSessionCookies(response);
+        this.authService.clearSessionCookies(response, request);
         throw new UnauthorizedException('Impersonation session is invalid');
       }
     } else {
