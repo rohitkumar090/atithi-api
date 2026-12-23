@@ -1,8 +1,6 @@
 import {
-  BadRequestException,
   ConflictException,
   ForbiddenException,
-  InternalServerErrorException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -10,12 +8,16 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import type { Request, Response } from 'express';
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import QRCode from 'qrcode';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import type { AuthenticatedUser } from '../../common/auth.types.js';
 import { auditRequestMetadata } from '../../common/audit-request-context.js';
+import {
+  deleteUserProfilePhoto,
+  loadUserProfilePhoto,
+  saveUserProfilePhoto,
+  type UploadedUserPhoto,
+} from '../../common/user-photo.storage.js';
 import {
   AuthService,
   hashPassword,
@@ -23,19 +25,6 @@ import {
 } from '../auth/auth.service.js';
 import { TrashService } from '../trash/trash.service.js';
 import type { CreateUserDto, UpdateUserDto } from './users.dto.js';
-
-const USER_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
-const USER_PHOTO_TYPES: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-};
-
-interface UploadedUserPhoto {
-  buffer: Buffer;
-  mimetype: string;
-  size: number;
-}
 
 @Injectable()
 export class UsersService {
@@ -150,6 +139,11 @@ export class UsersService {
       },
     });
     if (!user) throw new NotFoundException('User not found');
+    const identityCard =
+      user.identityCard ??
+      (this.prisma.userIdentityCard
+        ? await this.ensureIdentityCard(user.id)
+        : null);
 
     return {
       id: user.id,
@@ -185,7 +179,12 @@ export class UsersService {
         location: assignment.location,
       })),
       locations: user.inchargeLocations,
-      identityCard: user.identityCard,
+      identityCard: identityCard
+        ? {
+            cardNumber: identityCard.cardNumber,
+            issuedAt: identityCard.issuedAt,
+          }
+        : null,
     };
   }
 
@@ -291,6 +290,13 @@ export class UsersService {
       }
       if (id === actorId) {
         throw new ForbiddenException('You cannot change your own email');
+      }
+      const targetSuperAdmin =
+        await this.prisma.userRoleAssignment?.findFirst({
+          where: { userId: id, role: { code: 'SUPER_ADMIN' } },
+        });
+      if (targetSuperAdmin) {
+        throw new ForbiddenException('A Super Admin email cannot be changed');
       }
     }
 
@@ -407,6 +413,42 @@ export class UsersService {
       reason: reason.trim(),
     });
     return publicUser(updated);
+  }
+
+  async changeUserPassword(
+    id: string,
+    newPassword: string,
+    actor: AuthenticatedUser,
+  ) {
+    if (!actor.roles?.includes('SUPER_ADMIN')) {
+      throw new ForbiddenException(
+        'Only a Super Admin can change another user password',
+      );
+    }
+    const user = await this.findUser(id);
+    this.assertNotBootstrap(user.emailNormalized);
+    const targetSuperAdmin =
+      await this.prisma.userRoleAssignment?.findFirst({
+        where: { userId: id, role: { code: 'SUPER_ADMIN' } },
+      });
+    if (targetSuperAdmin) {
+      throw new ForbiddenException(
+        'A Super Admin password cannot be changed here',
+      );
+    }
+    const passwordHash = await hashPassword(newPassword);
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id },
+        data: { passwordHash, mustChangePassword: false },
+      }),
+      this.prisma.authSession.updateMany({
+        where: { userId: id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+    await this.audit(actor.id, 'user.password.change', 'User', id, {});
+    return { success: true };
   }
 
   async remove(id: string, actorId: string) {
@@ -680,94 +722,21 @@ export class UsersService {
     };
   }
 
-  async updateProfilePhoto(userId: string, photo: UploadedUserPhoto | undefined) {
-    if (!photo?.buffer?.length) {
-      throw new BadRequestException('Select a profile photo');
-    }
-    const extension = USER_PHOTO_TYPES[photo.mimetype];
-    if (!extension) {
-      throw new BadRequestException(
-        'The profile photo must be JPEG, PNG or WebP',
-      );
-    }
-    if (photo.size > USER_PHOTO_MAX_BYTES) {
-      throw new BadRequestException('The profile photo must be smaller than 5 MB');
-    }
-    const user = await this.prisma.user.findFirst({
-      where: { id: userId, deletedAt: null },
-      select: { id: true },
-    });
-    if (!user) throw new NotFoundException('User not found');
-
-    const relative = `user-photos/${userId}-${Date.now()}.${extension}`;
-    const absolute = join(process.cwd(), 'storage', relative);
-    await mkdir(dirname(absolute), { recursive: true });
-    await writeFile(absolute, photo.buffer);
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { profilePhotoPath: relative },
-    });
-    return { success: true, photoUrl: `/admin/users/${userId}/photo` };
-  }
-
-  async removeProfilePhoto(userId: string) {
-    const user = await this.prisma.user.findFirst({
-      where: { id: userId, deletedAt: null },
-      select: { id: true, profilePhotoPath: true },
-    });
-    if (!user) throw new NotFoundException('User not found');
-    if (!user.profilePhotoPath) return { success: true };
-
-    const storageRoot = resolve(process.cwd(), 'storage');
-    const absolutePath = resolve(storageRoot, user.profilePhotoPath);
-    const storageRelativePath = relative(storageRoot, absolutePath);
-    if (
-      storageRelativePath === '..' ||
-      storageRelativePath.startsWith(`..${sep}`) ||
-      isAbsolute(storageRelativePath)
-    ) {
-      throw new InternalServerErrorException(
-        'The stored profile photo path is invalid',
-      );
-    }
-
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { profilePhotoPath: null },
-    });
-    try {
-      await unlink(absolutePath);
-    } catch (error) {
-      if (
-        !(error instanceof Error && 'code' in error && error.code === 'ENOENT')
-      ) {
-        throw new InternalServerErrorException(
-          'The photo was removed from the ID card, but its stored file could not be deleted',
-        );
-      }
-    }
-    return { success: true };
-  }
-
-  async profilePhoto(userId: string) {
-    const user = await this.prisma.user.findFirst({
-      where: { id: userId, deletedAt: null },
-      select: { profilePhotoPath: true },
-    });
-    if (!user?.profilePhotoPath) {
-      throw new NotFoundException('User profile photo not found');
-    }
-    const extension = user.profilePhotoPath.split('.').pop();
-    const contentType =
-      extension === 'png'
-        ? 'image/png'
-        : extension === 'webp'
-          ? 'image/webp'
-          : 'image/jpeg';
-    const buffer = await readFile(
-      join(process.cwd(), 'storage', user.profilePhotoPath),
+  updateProfilePhoto(userId: string, photo: UploadedUserPhoto | undefined) {
+    return saveUserProfilePhoto(
+      this.prisma,
+      userId,
+      photo,
+      `/admin/users/${userId}/photo`,
     );
-    return { buffer, contentType };
+  }
+
+  removeProfilePhoto(userId: string) {
+    return deleteUserProfilePhoto(this.prisma, userId);
+  }
+
+  profilePhoto(userId: string) {
+    return loadUserProfilePhoto(this.prisma, userId);
   }
 
   private async ensureIdentityCard(userId: string) {

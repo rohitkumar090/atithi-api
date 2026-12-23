@@ -3,6 +3,7 @@ import {
   IsEmail,
   IsOptional,
   IsString,
+  Matches,
   MinLength,
 } from 'class-validator';
 
@@ -41,4 +42,13 @@ export class ChangePasswordDto {
   @IsString()
   @MinLength(8)
   newPassword!: string;
+}
+
+export class UpdateSelfProfileDto {
+  @IsString()
+  @MinLength(2)
+  @Matches(/^\p{L}+(?: \p{L}+)*$/u, {
+    message: 'Full name must contain only letters and spaces',
+  })
+  fullName!: string;
 }

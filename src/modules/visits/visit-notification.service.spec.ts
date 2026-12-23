@@ -116,6 +116,7 @@ describe('VisitNotificationService.list', () => {
         findMany: vi.fn().mockResolvedValue([
           {
             id: 'extension-1',
+            visitId: 'visit-1',
             status: 'PENDING_APPROVAL',
             workflowStage: 'HOD_REVIEW',
             visit: { hostUserId: 'host-1' },
@@ -132,6 +133,7 @@ describe('VisitNotificationService.list', () => {
       expect.objectContaining({
         actionable: true,
         workflowStage: 'HOD_REVIEW',
+        visitId: 'visit-1',
       }),
     ]);
   });
@@ -202,6 +204,7 @@ describe('VisitNotificationService.list', () => {
           .mockResolvedValueOnce([
             {
               id: 'access-1',
+              visitId: 'visit-2',
               status: 'PENDING_APPROVAL',
               hostUserId: 'host-2',
               approvedByUserId: null,
@@ -212,6 +215,7 @@ describe('VisitNotificationService.list', () => {
           .mockResolvedValueOnce([
             {
               id: 'access-1',
+              visitId: 'visit-2',
               status: 'APPROVED',
               hostUserId: 'host-2',
               approvedByUserId: 'host-2',
@@ -227,7 +231,7 @@ describe('VisitNotificationService.list', () => {
     );
 
     await expect(service.list('host-2', false)).resolves.toEqual([
-      expect.objectContaining({ actionable: true }),
+      expect.objectContaining({ actionable: true, visitId: 'visit-2' }),
     ]);
     await expect(service.list('host-2', false)).resolves.toEqual([
       expect.objectContaining({ actionable: false }),

@@ -596,4 +596,111 @@ describe('user email updates', () => {
     ).rejects.toThrow(ForbiddenException);
     expect(findUser).not.toHaveBeenCalled();
   });
+
+  it('rejects changing any Super Admin user email even by another Super Admin', async () => {
+    const findUser = vi.fn();
+    const prisma = {
+      user: { findUnique: findUser },
+      userRoleAssignment: { findFirst: vi.fn().mockResolvedValue({ id: 'ra-1' }) },
+    } as unknown as PrismaService;
+    const service = new UsersService(
+      prisma,
+      {} as AuthService,
+      new ConfigService({ BOOTSTRAP_ADMIN_EMAIL: 'admin@example.test' }),
+      trash(),
+    );
+
+    await expect(
+      service.update(
+        'other-super-admin',
+        { email: 'new@example.test' },
+        {
+          id: 'super-admin',
+          email: 'admin@example.test',
+          fullName: 'Admin',
+          mustChangePassword: false,
+          permissions: ['user.update'],
+          roles: ['SUPER_ADMIN'],
+        },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    expect(findUser).not.toHaveBeenCalled();
+  });
+});
+
+describe('admin user password change', () => {
+  const target = {
+    id: 'target-user',
+    email: 'user@example.test',
+    emailNormalized: 'user@example.test',
+    fullName: 'Regular User',
+    phone: null,
+    status: 'ACTIVE',
+    mustChangePassword: false,
+    deletedAt: null,
+  };
+
+  it('lets a Super Admin change a non-super-admin user password and revokes active sessions', async () => {
+    let savedHash = '';
+    const updateUser = vi.fn(async (input: { data: { passwordHash: string } }) => {
+      savedHash = input.data.passwordHash;
+      return {};
+    });
+    const revokeSessions = vi.fn().mockResolvedValue({ count: 1 });
+    const createAudit = vi.fn().mockResolvedValue({});
+    const prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue(target),
+        update: updateUser,
+      },
+      userRoleAssignment: { findFirst: vi.fn().mockResolvedValue(null) },
+      authSession: { updateMany: revokeSessions },
+      auditLog: { create: createAudit },
+      $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+    } as unknown as PrismaService;
+    const service = new UsersService(
+      prisma,
+      {} as AuthService,
+      new ConfigService({ BOOTSTRAP_ADMIN_EMAIL: 'admin@example.test' }),
+      trash(),
+    );
+
+    await expect(
+      service.changeUserPassword(target.id, 'NewPass1234', {
+        id: 'super-admin',
+        email: 'admin@example.test',
+        fullName: 'Super Admin',
+        mustChangePassword: false,
+        permissions: ['user.update'],
+        roles: ['SUPER_ADMIN'],
+      }),
+    ).resolves.toEqual({ success: true });
+
+    await expect(verifyPassword('NewPass1234', savedHash)).resolves.toBe(true);
+    expect(revokeSessions).toHaveBeenCalledWith({
+      where: { userId: target.id, revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+  });
+
+  it('rejects password changes from non-Super Admins', async () => {
+    const prisma = {} as unknown as PrismaService;
+    const service = new UsersService(
+      prisma,
+      {} as AuthService,
+      new ConfigService({ BOOTSTRAP_ADMIN_EMAIL: 'admin@example.test' }),
+      trash(),
+    );
+
+    await expect(
+      service.changeUserPassword(target.id, 'NewPass1234', {
+        id: 'dept-admin',
+        email: 'dept@example.test',
+        fullName: 'Dept Admin',
+        mustChangePassword: false,
+        permissions: ['user.update'],
+        roles: ['DEPARTMENT_ADMIN'],
+      }),
+    ).rejects.toThrow(ForbiddenException);
+  });
 });

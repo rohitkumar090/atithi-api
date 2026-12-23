@@ -737,7 +737,15 @@ export class GuardDutyService {
       this.prisma.guardDutySession.findMany({
         where: { status: 'ACTIVE' },
         include: {
-          guard: { select: { id: true, fullName: true, email: true } },
+          guard: {
+            select: {
+              id: true,
+              fullName: true,
+              email: true,
+              phone: true,
+              profilePhotoPath: true,
+            },
+          },
         },
         orderBy: { startedAt: 'asc' },
       }),
@@ -756,7 +764,17 @@ export class GuardDutyService {
         guards: sessions.map((session) => ({
           sessionId: session.id,
           startedAt: session.startedAt,
-          guard: session.guard,
+          startMethod: session.startMethod,
+          temporarilyAwaySince: session.temporarilyAwaySince,
+          guard: {
+            id: session.guard.id,
+            fullName: session.guard.fullName,
+            email: session.guard.email,
+            phone: session.guard.phone,
+            profilePhotoUrl: session.guard.profilePhotoPath
+              ? `/admin/users/${session.guard.id}/photo`
+              : null,
+          },
         })),
       };
     });

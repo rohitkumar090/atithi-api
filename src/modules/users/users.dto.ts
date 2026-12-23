@@ -89,3 +89,10 @@ export class AssignLocationsDto {
   @IsUUID('4', { each: true })
   locationIds!: string[];
 }
+
+export class AdminChangePasswordDto {
+  @IsString()
+  @MinLength(8)
+  @MaxLength(128)
+  newPassword!: string;
+}

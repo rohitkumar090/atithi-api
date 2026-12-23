@@ -2,6 +2,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -15,6 +16,12 @@ import { promisify } from 'node:util';
 import type { Request, Response } from 'express';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { auditRequestMetadata } from '../../common/audit-request-context.js';
+import {
+  deleteUserProfilePhoto,
+  loadUserProfilePhoto,
+  saveUserProfilePhoto,
+  type UploadedUserPhoto,
+} from '../../common/user-photo.storage.js';
 import { EmailService } from '../email/email.service.js';
 
 const scrypt = promisify(callbackScrypt);
@@ -613,6 +620,97 @@ export class AuthService {
     };
   }
 
+  async selfProfile(userId: string) {
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, deletedAt: null },
+      include: {
+        organization: { select: { name: true } },
+        employeeProfile: {
+          include: { department: { select: { id: true, name: true } } },
+        },
+        identityCard: { select: { cardNumber: true, issuedAt: true } },
+        inchargeLocations: { select: { id: true, name: true } },
+        roleAssignments: {
+          where: { isActive: true, role: { isActive: true } },
+          include: {
+            role: { select: { id: true, code: true, name: true } },
+            department: { select: { id: true, name: true } },
+            location: { select: { id: true, name: true } },
+          },
+        },
+      },
+    });
+    if (!user) throw new NotFoundException('User not found');
+
+    return {
+      id: user.id,
+      fullName: user.fullName,
+      email: user.email,
+      phone: user.phone,
+      userType: user.userType,
+      status: user.status,
+      mustChangePassword: user.mustChangePassword,
+      emailVerifiedAt: user.emailVerifiedAt,
+      lastLoginAt: user.lastLoginAt,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+      profilePhotoUrl: user.profilePhotoPath
+        ? `/auth/me/photo?v=${user.updatedAt.getTime()}`
+        : null,
+      organizationName: user.organization.name,
+      employeeProfile: user.employeeProfile
+        ? {
+            employeeCode: user.employeeProfile.employeeCode,
+            designation: user.employeeProfile.designation,
+            departmentName: user.employeeProfile.departmentName,
+            department: user.employeeProfile.department,
+          }
+        : null,
+      roles: user.roleAssignments.map((assignment) => ({
+        id: assignment.role.id,
+        code: assignment.role.code,
+        name: assignment.role.name,
+        scopeType: assignment.scopeType,
+        scopeKey: assignment.scopeKey,
+        department: assignment.department,
+        location: assignment.location,
+      })),
+      locations: user.inchargeLocations,
+      identityCard: user.identityCard,
+    };
+  }
+
+  async updateSelfProfile(userId: string, fullName: string) {
+    const normalizedFullName = fullName.trim().replace(/ +/g, ' ');
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { fullName: normalizedFullName },
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: userId,
+        action: 'user.profile.update',
+        entityType: 'User',
+        entityId: userId,
+        summary: { updatedFields: ['fullName'] },
+        ...auditRequestMetadata(),
+      },
+    });
+    return { user: safeUser(updated) };
+  }
+
+  updateSelfPhoto(userId: string, photo: UploadedUserPhoto | undefined) {
+    return saveUserProfilePhoto(this.prisma, userId, photo, '/auth/me/photo');
+  }
+
+  removeSelfPhoto(userId: string) {
+    return deleteUserProfilePhoto(this.prisma, userId);
+  }
+
+  selfPhoto(userId: string) {
+    return loadUserProfilePhoto(this.prisma, userId);
+  }
+
   async requestPasswordReset(email: string): Promise<void> {
     const normalizedEmail = normalizeEmail(email);
     const user = await this.prisma.user.findUnique({
@@ -772,7 +870,10 @@ function safeUser(user: {
   phone: string | null;
   status: string;
   mustChangePassword: boolean;
+  profilePhotoPath?: string | null;
+  updatedAt?: Date;
 }) {
+  const version = user.updatedAt ? user.updatedAt.getTime() : 0;
   return {
     id: user.id,
     fullName: user.fullName,
@@ -780,5 +881,8 @@ function safeUser(user: {
     phone: user.phone,
     status: user.status,
     mustChangePassword: user.mustChangePassword,
+    profilePhotoUrl: user.profilePhotoPath
+      ? `/auth/me/photo?v=${version}`
+      : null,
   };
 }

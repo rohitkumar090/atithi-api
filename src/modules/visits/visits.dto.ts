@@ -59,6 +59,26 @@ export class VisitListQueryDto {
   @IsOptional()
   @IsIn(['all', 'host', 'gate', 'department'])
   scope?: 'all' | 'host' | 'gate' | 'department';
+
+  @IsOptional()
+  @IsUUID('4')
+  visitId?: string;
+
+  @IsOptional()
+  @IsIn(['ORDINARY', 'LONG', 'SHORT'])
+  visitType?: 'ORDINARY' | 'LONG' | 'SHORT';
+
+  @IsOptional()
+  @IsUUID('4')
+  departmentId?: string;
+
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  preVisit?: 'true' | 'false';
+
+  @IsOptional()
+  @IsIn(['today'])
+  date?: 'today';
 }
 
 export class UserGateAttendanceQueryDto {

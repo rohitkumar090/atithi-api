@@ -14,6 +14,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { auditRequestMetadata } from '../../common/audit-request-context.js';
 import type { AuthenticatedUser } from '../../common/auth.types.js';
+import { todayBoundsInTimeZone } from '../../common/timezone-date.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { normalizeEmail } from '../auth/auth.service.js';
 import { VisitAccessService } from './visit-access.service.js';
@@ -257,8 +258,34 @@ export class VisitsService {
       this.access.dutyContext(actor),
     ]);
     const departmentDutyId = this.departmentDutyId(duty);
+    let todayStart: Date | undefined;
+    let todayEnd: Date | undefined;
+    if (query.date === 'today') {
+      const org = await this.prisma.organization.findFirst({
+        where: { users: { some: { id: actor.id } } },
+        select: { timezone: true },
+      });
+      const bounds = todayBoundsInTimeZone(
+        new Date(),
+        org?.timezone || 'Asia/Kolkata',
+      );
+      todayStart = bounds.start;
+      todayEnd = bounds.end;
+    }
+
     const where: Prisma.VisitWhereInput = {
       deletedAt: null,
+      ...(query.visitId ? { id: query.visitId } : {}),
+      ...(query.visitType ? { visitType: query.visitType } : {}),
+      ...(query.departmentId ? { departmentId: query.departmentId } : {}),
+      ...(query.preVisit === 'true'
+        ? { preVisitInvitation: { isNot: null } }
+        : query.preVisit === 'false'
+          ? { preVisitInvitation: { is: null } }
+          : {}),
+      ...(todayStart && todayEnd
+        ? { createdAt: { gte: todayStart, lt: todayEnd } }
+        : {}),
       AND: [
         visibility,
         ...(query.scope === 'host' ? [{ hostUserId: actor.id }] : []),

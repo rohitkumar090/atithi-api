@@ -224,6 +224,7 @@ export class VisitNotificationService {
           where: { id: { in: extensionIds } },
           select: {
             id: true,
+            visitId: true,
             status: true,
             workflowStage: true,
             visit: { select: { hostUserId: true } },
@@ -239,6 +240,7 @@ export class VisitNotificationService {
           where: { id: { in: departmentAccessIds } },
           select: {
             id: true,
+            visitId: true,
             status: true,
             hostUserId: true,
             approvedByUserId: true,
@@ -273,7 +275,11 @@ export class VisitNotificationService {
             pending &&
             access.requiresMainGateApproval &&
             !access.mainGateApprovedByUserId);
-        return { ...notification, actionable };
+        return {
+          ...notification,
+          actionable,
+          visitId: access.visitId ?? null,
+        };
       }
       if (
         notification.entityType !== 'VisitTimeExtensionRequest' ||
@@ -310,6 +316,7 @@ export class VisitNotificationService {
         ...notification,
         actionable,
         workflowStage: extension.workflowStage,
+        visitId: extension.visitId ?? null,
       };
     });
   }

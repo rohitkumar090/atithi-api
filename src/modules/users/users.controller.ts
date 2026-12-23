@@ -33,6 +33,7 @@ import type {
 import { PermissionGuard } from '../../common/permission.guard.js';
 import { RequirePermissions } from '../../common/permissions.decorator.js';
 import {
+  AdminChangePasswordDto,
   AssignLocationsDto,
   AssignRolesDto,
   CreateUserDto,
@@ -179,6 +180,16 @@ export class UsersController {
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.users.setStatus(id, body.status, actor.id, body.reason);
+  }
+
+  @Patch(':id/password')
+  @RequirePermissions('user.update')
+  changePassword(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: AdminChangePasswordDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.users.changeUserPassword(id, body.newPassword, actor);
   }
 
   @Delete(':id')

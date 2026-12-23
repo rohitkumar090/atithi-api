@@ -450,3 +450,43 @@ describe('impersonation sessions', () => {
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex')
 }
+
+describe('self profile updates', () => {
+  it('updates only normalized fullName and returns profilePhotoUrl', async () => {
+    const updatedUser = {
+      id: 'admin-id',
+      fullName: 'Super Admin Updated',
+      email: 'admin@example.test',
+      phone: null,
+      status: 'ACTIVE',
+      mustChangePassword: false,
+      profilePhotoPath: 'user-photos/admin-id-1.jpg',
+      updatedAt: new Date(1700000000000),
+    }
+    const updateUser = vi.fn().mockResolvedValue(updatedUser)
+    const createAuditLog = vi.fn().mockResolvedValue({})
+    const prisma = {
+      user: { update: updateUser },
+      auditLog: { create: createAuditLog },
+    } as unknown as PrismaService
+    const service = new AuthService(
+      prisma,
+      new ConfigService(),
+      {} as EmailService,
+    )
+
+    const result = await service.updateSelfProfile('admin-id', '  Super   Admin Updated ')
+    expect(updateUser).toHaveBeenCalledWith({
+      where: { id: 'admin-id' },
+      data: { fullName: 'Super Admin Updated' },
+    })
+    expect(createAuditLog).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        actorId: 'admin-id',
+        action: 'user.profile.update',
+        entityId: 'admin-id',
+      }),
+    })
+    expect(result.user.profilePhotoUrl).toBe('/auth/me/photo?v=1700000000000')
+  })
+})
